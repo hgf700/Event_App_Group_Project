@@ -64,8 +64,55 @@ Cookie: SESSION_ID=123456; XSRF-TOKEN=abc789
 X-XSRF-TOKEN: abc789
 Backend sprawdza:
 var cookieToken = Request.Cookies["XSRF-TOKEN"];
+
+
+
+dodanie własnego nagłówka HTTP (Custom Request Header) do każdego żądania.
+Przykład:
+fetch("/api/transfer", {
+    method: "POST",
+    headers: {
+        "X-Requested-By": "MyApplication",
+        "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+        amount: 1000
+    })
+});
+Backend sprawdza, czy nagłówek istnieje:
+app.MapPost("/api/transfer", (HttpContext context) =>
+{
+    if (!context.Request.Headers.ContainsKey("X-Requested-By"))
+    {
+        return Results.BadRequest("Missing custom header");
+    }
+
+    return Results.Ok("Request accepted");
+});
+2. Dlaczego to chroni przed CSRF?
+Wyobraź sobie, że atakujący tworzy stronę:
+<form action="https://twoja-strona.pl/api/transfer" method="POST">
+    <input name="amount" value="1000">
+    <button type="submit">Submit</button>
+</form>
+Przeglądarka automatycznie wyśle żądanie, ale formularz HTML nie pozwala ustawić dowolnego nagłówka HTTP, np.:
+X-Requested-By: MyApplication
 var headerToken = Request.Headers["X-XSRF-TOKEN"];
 if (cookieToken != headerToken)
 {
     return Results.BadRequest("Invalid CSRF token");
 }
+
+
+
+
+But I only have JSON APIs and no CORS enabled, how can those be susceptible to CSRF?
+A lot of web applications implement no protection against CSRF they are somehow protected by the fact that they only work with application/json as content type. The only way to make a request with this content-type from the browser is with a XHR request. Before the browser can make such a request a preflight request will be made towards the server (remember the CSRF request will be cross origin). If the pre-flight response does not allow the cross origin request the browser will not make the call.
+One example why this protection is not enough can be found here. Turns out Navigator.sendBeacon() was allowed to send POST request with an arbitrary content-type.
+https://issues.chromium.org/issues/40082106
+For example:
+function postBeacon() {
+    var data= new Blob([JSON.stringify({"author" :"WebGoat"})], {type : 'application/json'});
+    navigator.sendBeacon("http://localhost:8083", data)
+}
+Both Firefox and Chrome fixed this issue, but it shows why you should implement a CSRF protection instead of relying on the content-type of your APIs.
