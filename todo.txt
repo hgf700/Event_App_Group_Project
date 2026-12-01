@@ -30,3 +30,42 @@ event$ = this.eventService.getEventDetails(15);
 @if (event$ | async; as event) 
 
 uzywanie HtmlEncodeFilter ktory koduje znaki <> "' na tekst by utrudnic xss
+
+
+
+danie w progam cs cookie http only i lax ale bez tego byl blad zostawic te cookie tylko do sesji
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+});
+to robie po to zeby sprawdzic czy żądanie zostało wysłane przez Twoją aplikację, a nie spreparowaną stronę atakującego.
+Response.Cookies.Append("XSRF-TOKEN", csrfToken, new CookieOptions
+{
+    HttpOnly = false,
+    Secure = true,
+    SameSite = SameSiteMode.Lax
+});
+bo
+Teraz odwiedzasz złośliwą stronę, która zawiera:
+<form action="https://bank.pl/transfer" method="POST">
+    <input name="recipient" value="ATTACKER">
+    <input name="amount" value="1000">
+    <button type="submit">Kliknij</button>
+</form>
+Dodajesz osobne cookie CSRF
+Serwer generuje drugi token:
+Set-Cookie: SESSION_ID=123456; HttpOnly
+Set-Cookie: XSRF-TOKEN=abc789
+Angular odczytuje XSRF-TOKEN i dodaje go do nagłówka:
+POST /transfer
+Cookie: SESSION_ID=123456; XSRF-TOKEN=abc789
+X-XSRF-TOKEN: abc789
+Backend sprawdza:
+var cookieToken = Request.Cookies["XSRF-TOKEN"];
+var headerToken = Request.Headers["X-XSRF-TOKEN"];
+if (cookieToken != headerToken)
+{
+    return Results.BadRequest("Invalid CSRF token");
+}
